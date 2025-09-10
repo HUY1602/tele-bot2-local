@@ -29,7 +29,7 @@ df = pd.read_csv("movies2.csv")
 # Tạo embedding cho tất cả phim (chỉ chạy 1 lần khi khởi động bot)
 print("🔎 Đang tạo embedding cho dữ liệu phim...")
 movie_embeddings = []
-for desc in df["noidung"].tolist():
+for desc in df["Plot"].tolist():
     emb = get_embedding(desc)
     movie_embeddings.append(emb)
 df["embedding"] = movie_embeddings
@@ -48,8 +48,8 @@ def find_similar_movies(user_query, top_k=5):
     results = []
     for i in top_idx:
         results.append({
-            "tenphim": df.iloc[i]["tenphim"],
-            "noidung": df.iloc[i]["noidung"],
+            "Title": df.iloc[i]["Title"],
+            "Plot": df.iloc[i]["Plot"],
             "do_tuong_tu": sims[i]
         })
     return results
@@ -65,8 +65,8 @@ async def handle_message(update, context):
 
     reply = "🎬 Các phim gần với mô tả của bạn:\n\n"
     for r in results:
-        reply += f"- {r['tenphim']} (Độ tương tự: {r['do_tuong_tu']:.4f})\n"
-        reply += f"  📖 {r['noidung'][:120]}...\n\n"
+        reply += f"- {r['Title']} (Độ tương tự: {r['do_tuong_tu']:.4f})\n"
+        reply += f"  📖 {r['Plot'][:120]}...\n\n"
 
     await update.message.reply_text(reply)
 
