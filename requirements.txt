@@ -1,0 +1,6 @@
+python-telegram-bot==20.3
+sentence-transformers
+torch
+transformers
+pandas
+requests
