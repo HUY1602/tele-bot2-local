@@ -1,61 +1,88 @@
 import os
-import zipfile
 import requests
-from sentence_transformers import SentenceTransformer, util
 import pandas as pd
-from telegram import Update
-from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
+import numpy as np
+from sklearn.metrics.pairwise import cosine_similarity
+from telegram.ext import Application, MessageHandler, filters
 
-# ========== Tải và giải nén model từ Hugging Face ==========
-MODEL_URL = "https://huggingface.co/Huy1166/model1/resolve/main/movie_embedding_model.zip"
-MODEL_DIR = "movie_embedding_model"
+# ==============================
+# Cấu hình Hugging Face API
+# ==============================
+HF_API_URL = "https://api-inference.huggingface.co/pipeline/feature-extraction/HUY1166/model1"
+HF_HEADERS = {"Authorization": f"Bearer {os.getenv('HF_TOKEN')}"}
 
-if not os.path.exists(MODEL_DIR):
-    print("🔽 Downloading model from Hugging Face...")
-    r = requests.get(MODEL_URL)
-    with open("model.zip", "wb") as f:
-        f.write(r.content)
+# ==============================
+# Hàm gọi Hugging Face để lấy embedding
+# ==============================
+def get_embedding(text: str):
+    response = requests.post(HF_API_URL, headers=HF_HEADERS, json={"inputs": text})
+    if response.status_code != 200:
+        print("Lỗi HF API:", response.text)
+        return None
+    return response.json()[0]  # Trả về vector 1 chiều
 
-    with zipfile.ZipFile("model.zip", "r") as zip_ref:
-        zip_ref.extractall(MODEL_DIR)
-    print("✅ Model downloaded and extracted!")
+# ==============================
+# Load dữ liệu phim
+# ==============================
+df = pd.read_csv("movies2.csv")
 
-# Load model
-model = SentenceTransformer(MODEL_DIR)
+# Tạo embedding cho tất cả phim (chỉ chạy 1 lần khi khởi động bot)
+print("🔎 Đang tạo embedding cho dữ liệu phim...")
+movie_embeddings = []
+for desc in df["noidung"].tolist():
+    emb = get_embedding(desc)
+    movie_embeddings.append(emb)
+df["embedding"] = movie_embeddings
+print("✅ Hoàn tất tạo embedding!")
 
-# ========== Load movie dataset ==========
-# Bạn có thể để 1 file movies.csv trong repo GitHub
-movies = pd.read_csv("movies2.csv")
-movies["embedding"] = movies["content"].apply(lambda x: model.encode(x, convert_to_tensor=True))
+# ==============================
+# Hàm tìm phim tương tự
+# ==============================
+def find_similar_movies(user_query, top_k=5):
+    query_emb = np.array(get_embedding(user_query)).reshape(1, -1)
+    movie_embs = np.array(df["embedding"].tolist())
+    
+    sims = cosine_similarity(query_emb, movie_embs)[0]
+    top_idx = np.argsort(sims)[-top_k:][::-1]
+    
+    results = []
+    for i in top_idx:
+        results.append({
+            "tenphim": df.iloc[i]["tenphim"],
+            "noidung": df.iloc[i]["noidung"],
+            "do_tuong_tu": sims[i]
+        })
+    return results
 
-# ========== Telegram Bot ==========
-TOKEN = os.getenv("TELEGRAM_TOKEN")  # lấy từ biến môi trường trên Render
+# ==============================
+# Xử lý tin nhắn từ user
+# ==============================
+async def handle_message(update, context):
+    user_text = update.message.text
+    await update.message.reply_text("⏳ Đang tìm phim tương tự...")
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🎬 Xin chào! Hãy nhập nội dung phim bạn thích.")
+    results = find_similar_movies(user_text, top_k=5)
 
-async def search_movie(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.message.text
-    query_emb = model.encode(query, convert_to_tensor=True)
+    reply = "🎬 Các phim gần với mô tả của bạn:\n\n"
+    for r in results:
+        reply += f"- {r['tenphim']} (Độ tương tự: {r['do_tuong_tu']:.4f})\n"
+        reply += f"  📖 {r['noidung'][:120]}...\n\n"
 
-    # Tính độ tương đồng
-    scores = [util.cos_sim(query_emb, emb).item() for emb in movies["embedding"]]
-    movies["score"] = scores
-    top_movies = movies.sort_values("score", ascending=False).head(3)
+    await update.message.reply_text(reply)
 
-    response = "🎥 Các phim tương tự:\n"
-    for _, row in top_movies.iterrows():
-        response += f"- {row['title']} (similarity: {row['score']:.4f})\n"
-
-    await update.message.reply_text(response)
-
+# ==============================
+# Khởi động bot
+# ==============================
 def main():
-    app = Application.builder().token(TOKEN).build()
+    TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
+    if not TELEGRAM_TOKEN:
+        print("❌ Thiếu TELEGRAM_TOKEN trong biến môi trường.")
+        return
 
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, search_movie))
+    app = Application.builder().token(TELEGRAM_TOKEN).build()
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
-    print("🚀 Bot is running...")
+    print("🤖 Bot đang chạy...")
     app.run_polling()
 
 if __name__ == "__main__":
