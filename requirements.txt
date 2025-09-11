@@ -1,5 +1,6 @@
 python-telegram-bot==20.3
-requests
+sentence-transformers
+scikit-learn
 pandas
 numpy
-scikit-learn
+requests
