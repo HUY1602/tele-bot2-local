@@ -6,4 +6,4 @@ services:
     startCommand: python bot.py
     envVars:
       - key: TELEGRAM_TOKEN
-        sync: false   # bạn sẽ set token trong dashboard Render
+        sync: false # set token trong dashboard Render

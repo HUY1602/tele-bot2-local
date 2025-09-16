@@ -1,56 +1,48 @@
 import os
-import requests
-import zipfile
 import logging
+import pandas as pd
+import numpy as np
 from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 from sentence_transformers import SentenceTransformer
-import pandas as pd
-import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
 # ========================
 # CONFIG
 # ========================
-HF_MODEL_URL = "https://huggingface.co/Huy1166/model1/resolve/main/movie_embedding_model.zip"
-MODEL_DIR = "movie_embedding_model"
-MOVIE_FILE = "movies2.csv"  # file dữ liệu phim (nếu cần)
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")  # Đặt token trong Render -> Environment Variables
+MODEL_DIR = "movie_embedding_model"   # thư mục model đã giải nén sẵn trên máy
+MOVIE_FILE = "movies2.csv"            # file dữ liệu phim (local)
+TELEGRAM_TOKEN = "8251305407:AAHUDVzmovf2bCVXEJfaODMZmLz4vge1kwE"  # thay token thật của bạn vào đây
 
 # ========================
-# DOWNLOAD & LOAD MODEL
+# LOAD MODEL
 # ========================
-def download_and_load_model():
+def load_model():
     if not os.path.exists(MODEL_DIR):
-        print("🔽 Đang tải model từ Hugging Face...")
-        r = requests.get(HF_MODEL_URL)
-        with open("model.zip", "wb") as f:
-            f.write(r.content)
-
-        with zipfile.ZipFile("model.zip", "r") as zip_ref:
-            zip_ref.extractall(MODEL_DIR)
-        print("✅ Model đã được giải nén vào:", MODEL_DIR)
+        raise FileNotFoundError(f"❌ Không tìm thấy model trong {MODEL_DIR}, hãy chắc chắn đã giải nén tại đây!")
 
     model = SentenceTransformer(MODEL_DIR)
-    print("🚀 Model đã load thành công!")
+    print("🚀 Model đã load thành công từ local!")
     return model
 
-model = download_and_load_model()
+model = load_model()
 
 # ========================
 # LOAD MOVIE DATA
 # ========================
 if os.path.exists(MOVIE_FILE):
     df = pd.read_csv(MOVIE_FILE, on_bad_lines="skip")
+
     if "tenphim" not in df.columns or "noidung" not in df.columns:
         df.columns = ["tenphim", "noidung"]
+
     df.dropna(subset=["noidung"], inplace=True)
 
     print("🔄 Đang tạo embeddings cho dữ liệu phim...")
     movie_embeddings = model.encode(df["noidung"].tolist(), convert_to_numpy=True)
     df["embedding"] = movie_embeddings.tolist()
 else:
-    print("⚠️ Không tìm thấy file movies2.csv, bot chỉ trả về phản hồi mẫu.")
+    print(f"⚠️ Không tìm thấy file {MOVIE_FILE}, bot sẽ trả về phản hồi mẫu.")
     df = None
 
 # ========================
@@ -94,15 +86,15 @@ async def recommend(update: Update, context: ContextTypes.DEFAULT_TYPE):
 def main():
     logging.basicConfig(level=logging.INFO)
 
-    if TELEGRAM_TOKEN is None:
-        raise ValueError("❌ Thiếu TELEGRAM_TOKEN trong biến môi trường!")
+    if TELEGRAM_TOKEN is None or TELEGRAM_TOKEN == "YOUR_TELEGRAM_BOT_TOKEN":
+        raise ValueError("❌ Bạn chưa nhập TELEGRAM_TOKEN!")
 
     app = Application.builder().token(TELEGRAM_TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, recommend))
 
-    print("🤖 Bot đã sẵn sàng chạy...")
+    print("🤖 Bot đã sẵn sàng chạy local...")
     app.run_polling()
 
 if __name__ == "__main__":
